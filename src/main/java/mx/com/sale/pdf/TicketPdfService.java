@@ -4,10 +4,13 @@ import com.itextpdf.text.*;
 import com.itextpdf.text.pdf.*;
 import com.itextpdf.text.pdf.draw.LineSeparator;
 import lombok.RequiredArgsConstructor;
+import mx.com.sale.model.Abono;
+import mx.com.sale.model.Cliente;
 import mx.com.sale.model.CorteCaja;
 import mx.com.sale.model.NegocioConfig;
 import mx.com.sale.model.Producto;
 import mx.com.sale.model.Venta;
+import mx.com.sale.service.CreditoService;
 import mx.com.sale.service.NegocioConfigService;
 import mx.com.sale.service.UsuarioService;
 import org.springframework.stereotype.Service;
@@ -90,6 +93,16 @@ public class TicketPdfService {
 
         doc.add(tkLine());
         doc.add(new Paragraph(String.format("TOTAL:         $%8.2f", v.getTotal()), TK_TOTAL));
+        if (ok(v.getClienteNombre())) {
+            doc.add(new Paragraph("Cliente: " + cut(v.getClienteNombre(), 24), TK_SMALL));
+        }
+        if (esCredito(v) || esCuenta(v)) {
+            if (!"ABIERTA".equals(v.getEstado())) {
+                doc.add(new Paragraph(String.format("Anticipo:      $%8.2f", anticipo(v)), TK_SMALL));
+            }
+            doc.add(new Paragraph(String.format("SALDO:         $%8.2f", saldo(v)), TK_TOTAL));
+            doc.add(new Paragraph(leyenda(v), TK_SMALL));
+        }
         doc.add(tkLine());
         doc.add(gap(4f));
         doc.add(pCenter("Gracias por su compra", TK_SMALL));
@@ -100,7 +113,7 @@ public class TicketPdfService {
     }
 
     // ── Corte diario ─────────────────────────────────────────────────────────
-    public byte[] generarCorte(CorteCaja corte, List<Venta> ventas) throws Exception {
+    public byte[] generarCorte(CorteCaja corte, List<Venta> ventas, List<Abono> abonos) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document doc = a4();
         PdfWriter.getInstance(doc, out);
@@ -120,9 +133,31 @@ public class TicketPdfService {
         doc.add(tabla);
         doc.add(hr());
 
+        double creditoOtorgado = ventas.stream().filter(this::esCredito)
+                .mapToDouble(v -> v.getTotal() - anticipo(v)).sum();
+        double efectivoVentas = ventas.stream().mapToDouble(v -> {
+            if ("ABIERTA".equals(v.getEstado())) return 0;
+            if (esCredito(v) || "APARTADO".equals(v.getTipoPago())) return anticipo(v);
+            return v.getTotal();
+        }).sum();
+        double abiertas = ventas.stream().filter(v -> "ABIERTA".equals(v.getEstado()))
+                .mapToDouble(Venta::getTotal).sum();
+        double apartados = ventas.stream()
+                .filter(v -> "APARTADO".equals(v.getEstado()))
+                .mapToDouble(this::saldo).sum();
+        double abonosCaja = abonos == null ? 0 : abonos.stream().mapToDouble(Abono::getMonto).sum();
+
         PdfPTable res = resTable();
-        row(res, "Total ventas:",  String.valueOf(corte.getVentas()));
-        row(res, "Importe total:", String.format("$%.2f", corte.getTotal()));
+        row(res, "Total ventas:",      String.valueOf(corte.getVentas()));
+        double importeCerrado = corte.getTotal() - abiertas - ventas.stream()
+                .filter(v -> "APARTADO".equals(v.getEstado())).mapToDouble(Venta::getTotal).sum();
+        row(res, "Importe vendido:",   String.format("$%.2f", importeCerrado));
+        row(res, "Crédito otorgado:",  String.format("$%.2f", creditoOtorgado));
+        row(res, "Ventas abiertas:",   String.format("$%.2f", abiertas));
+        row(res, "Apartado pendiente:", String.format("$%.2f", apartados));
+        row(res, "Efectivo de ventas:", String.format("$%.2f", efectivoVentas));
+        row(res, "Abonos cobrados:",   String.format("$%.2f", abonosCaja));
+        row(res, "Efectivo en caja:",  String.format("$%.2f", efectivoVentas + abonosCaja));
         doc.add(res);
         doc.add(footer());
 
@@ -141,25 +176,28 @@ public class TicketPdfService {
         header(doc, titulo,
                 "Período: " + inicio.format(FMT_DATE) + " al " + fin.format(FMT_DATE));
 
-        PdfPTable tabla = tabla(new float[]{1.8f, 1.8f, 1.2f, 2f, 2f});
-        for (String h : new String[]{"Folio", "Fecha", "Hora", "Cajero", "Total"}) tabla.addCell(th(h));
+        PdfPTable tabla = tabla(new float[]{1.5f, 1.5f, 1f, 1.8f, 2.2f, 1.6f});
+        for (String h : new String[]{"Folio", "Fecha", "Hora", "Cajero", "Cliente", "Total"}) tabla.addCell(th(h));
         for (Venta v : ventas) {
             td(tabla, folio(v.getId()));
             td(tabla, v.getFecha() != null ? v.getFecha().format(FMT_DATE) : "-");
             td(tabla, v.getFecha() != null ? v.getFecha().format(FMT_HORA) : "-");
             td(tabla, userSvc.resolveNombre(v.getUsuario()));
+            td(tabla, ok(v.getClienteNombre()) ? v.getClienteNombre() : "-");
             td(tabla, String.format("$%.2f", v.getTotal()));
         }
         doc.add(tabla);
         doc.add(hr());
 
-        double total = ventas.stream().mapToDouble(Venta::getTotal).sum();
-        double prom  = ventas.isEmpty() ? 0 : total / ventas.size();
+        double total   = ventas.stream().mapToDouble(Venta::getTotal).sum();
+        double prom    = ventas.isEmpty() ? 0 : total / ventas.size();
+        double credito = ventas.stream().filter(this::esCredito).mapToDouble(v -> v.getTotal() - anticipo(v)).sum();
 
         PdfPTable res = resTable();
-        row(res, "Total ventas:",   String.valueOf(ventas.size()));
-        row(res, "Importe total:",  String.format("$%.2f", total));
-        row(res, "Promedio/venta:", String.format("$%.2f", prom));
+        row(res, "Total ventas:",    String.valueOf(ventas.size()));
+        row(res, "Importe total:",   String.format("$%.2f", total));
+        row(res, "Crédito otorgado:", String.format("$%.2f", credito));
+        row(res, "Promedio/venta:",  String.format("$%.2f", prom));
         doc.add(res);
         doc.add(footer());
 
@@ -200,6 +238,117 @@ public class TicketPdfService {
 
         doc.close();
         return out.toByteArray();
+    }
+
+    public byte[] generarCartera(List<Cliente> clientes) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Document doc = a4();
+        PdfWriter.getInstance(doc, out);
+        doc.open();
+
+        header(doc, "CARTERA DE CREDITO",
+                "Clientes con saldo pendiente  ·  " + LocalDate.now().format(FMT_DATE));
+
+        PdfPTable tabla = tabla(new float[]{3f, 1.6f, 1.6f, 1.6f});
+        for (String h : new String[]{"Cliente", "Teléfono", "Límite", "Saldo"}) tabla.addCell(th(h));
+        for (Cliente c : clientes) {
+            td(tabla, c.getNombre());
+            td(tabla, ok(c.getTelefono()) ? c.getTelefono() : "-");
+            td(tabla, c.getLimiteCredito() > 0 ? String.format("$%.2f", c.getLimiteCredito()) : "Sin límite");
+            td(tabla, String.format("$%.2f", c.getSaldo()));
+        }
+        doc.add(tabla);
+        doc.add(hr());
+
+        double total = clientes.stream().mapToDouble(Cliente::getSaldo).sum();
+        PdfPTable res = resTable();
+        row(res, "Clientes:", String.valueOf(clientes.size()));
+        row(res, "Cartera:",  String.format("$%.2f", total));
+        doc.add(res);
+        doc.add(footer());
+        doc.close();
+        return out.toByteArray();
+    }
+
+    public byte[] generarEstadoCuenta(Cliente cliente, List<Venta> creditos, List<Abono> abonos) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Document doc = a4();
+        PdfWriter.getInstance(doc, out);
+        doc.open();
+
+        String sub = cliente.getNombre();
+        if (ok(cliente.getTelefono())) sub += "  ·  Tel. " + cliente.getTelefono();
+        header(doc, "ESTADO DE CUENTA", sub);
+
+        PdfPTable ficha = resTable();
+        row(ficha, "Saldo:", cliente.getSaldo() > 0 ? String.format("$%.2f", cliente.getSaldo()) : "$0.00");
+        row(ficha, "Límite:", cliente.getLimiteCredito() > 0
+                ? String.format("$%.2f", cliente.getLimiteCredito()) : "Sin límite");
+        Double disponible = CreditoService.disponible(cliente);
+        if (disponible != null) row(ficha, "Disponible:", String.format("$%.2f", disponible));
+        doc.add(ficha);
+
+        Paragraph tit = new Paragraph("Ventas a crédito", fSection());
+        tit.setSpacingBefore(12f);
+        doc.add(tit);
+        PdfPTable ventas = tabla(new float[]{1.4f, 1.8f, 1.5f, 1.5f, 1.5f, 1.4f});
+        for (String h : new String[]{"Folio", "Fecha", "Total", "Anticipo", "Saldo", "Estado"}) ventas.addCell(th(h));
+        for (Venta v : creditos) {
+            td(ventas, folio(v.getId()));
+            td(ventas, v.getFecha() != null ? v.getFecha().format(FMT_DATE) : "-");
+            td(ventas, String.format("$%.2f", v.getTotal()));
+            td(ventas, String.format("$%.2f", anticipo(v)));
+            td(ventas, String.format("$%.2f", saldo(v)));
+            td(ventas, v.isCancelada() ? "Cancelada" : (saldo(v) <= 0.009 ? "Pagada" : "Pendiente"));
+        }
+        doc.add(ventas);
+
+        Paragraph titAb = new Paragraph("Abonos", fSection());
+        titAb.setSpacingBefore(12f);
+        doc.add(titAb);
+        PdfPTable pagos = tabla(new float[]{2f, 1.5f, 2f, 3f});
+        for (String h : new String[]{"Fecha", "Monto", "Registró", "Nota"}) pagos.addCell(th(h));
+        if (abonos == null || abonos.isEmpty()) {
+            td(pagos, "-");
+            td(pagos, "-");
+            td(pagos, "-");
+            td(pagos, "Sin abonos");
+        } else {
+            for (Abono a : abonos) {
+                td(pagos, a.getFecha() != null ? a.getFecha().format(FMT) : "-");
+                td(pagos, String.format("$%.2f", a.getMonto()));
+                td(pagos, ok(a.getUsuario()) ? a.getUsuario() : "-");
+                td(pagos, ok(a.getNota()) ? a.getNota() : "-");
+            }
+        }
+        doc.add(pagos);
+        doc.add(footer());
+        doc.close();
+        return out.toByteArray();
+    }
+
+    private boolean esCredito(Venta v) {
+        return v != null && "CREDITO".equals(v.getTipoPago());
+    }
+
+    private boolean esCuenta(Venta v) {
+        if (v == null) return false;
+        return "ABIERTA".equals(v.getEstado()) || "ABIERTA".equals(v.getTipoPago())
+                || "APARTADO".equals(v.getTipoPago());
+    }
+
+    private String leyenda(Venta v) {
+        if ("ABIERTA".equals(v.getEstado())) return "VENTA ABIERTA";
+        if ("APARTADO".equals(v.getTipoPago())) return "APARTADO";
+        return "VENTA A CREDITO";
+    }
+
+    private double anticipo(Venta v) {
+        return v.getMontoPagado() == null ? 0 : v.getMontoPagado();
+    }
+
+    private double saldo(Venta v) {
+        return v.getSaldoPendiente() == null ? 0 : v.getSaldoPendiente();
     }
 
     // ── Helpers de layout ────────────────────────────────────────────────────

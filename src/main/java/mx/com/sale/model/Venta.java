@@ -36,4 +36,23 @@ public class Venta {
     Double cambio;
     LocalDateTime fechaCancelacion;
     String canceladaPor;
+
+    /** EFECTIVO, CREDITO, ABIERTA o APARTADO. Las ventas anteriores quedan en efectivo. */
+    String tipoPago;
+
+    /**
+     * CERRADA cuando ya se cobró o se pasó a crédito.
+     * ABIERTA: se le pueden seguir agregando productos.
+     * APARTADO: la mercancía está reservada hasta liquidar el saldo.
+     * Nulo equivale a cerrada (ventas anteriores).
+     */
+    String estado;
+
+    String clienteId;
+    String clienteNombre;
+
+    /** Saldo que el cliente aún debe de esta venta. En efectivo es 0. */
+    Double saldoPendiente;
+
+    LocalDateTime fechaLiquidacion;
 }

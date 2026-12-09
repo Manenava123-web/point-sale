@@ -4,8 +4,11 @@ import jakarta.annotation.security.RolesAllowed;
 import lombok.RequiredArgsConstructor;
 import mx.com.sale.model.Venta;
 import mx.com.sale.pdf.TicketPdfService;
+import mx.com.sale.service.UsuarioService;
 import mx.com.sale.service.VentaService;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -20,10 +23,31 @@ public class VentaController {
 
     final VentaService     vs;
     final TicketPdfService pdf;
+    final UsuarioService   usuarios;
 
     @PostMapping
     public Venta crear(@RequestBody Venta v) {
         return vs.crear(v);
+    }
+
+    @GetMapping("/pendientes")
+    public List<Venta> pendientes() {
+        return vs.pendientes();
+    }
+
+    @PostMapping("/{id}/items")
+    public Venta agregar(@PathVariable String id, @RequestBody Venta body) {
+        return vs.agregarItems(id, body.getItems());
+    }
+
+    @PostMapping("/{id}/liquidar")
+    public Venta liquidar(@PathVariable String id,
+                          @RequestBody Map<String, Object> body,
+                          Authentication auth) {
+        String tipo = body.get("tipoPago") == null ? "EFECTIVO" : body.get("tipoPago").toString();
+        double monto = body.get("montoPagado") instanceof Number n ? n.doubleValue() : 0;
+        String usuario = auth == null ? "sistema" : usuarios.resolveNombre(auth.getName());
+        return vs.liquidar(id, tipo, monto, usuario);
     }
 
     @RolesAllowed("ADMIN")

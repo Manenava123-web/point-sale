@@ -51,6 +51,40 @@
         </button>
       </div>
 
+      <!-- Cartera de crédito -->
+      <div class="report-card">
+        <div class="report-icon" style="background:rgba(210,153,34,.12);color:var(--warning);">
+          <i class="bi bi-person-vcard"></i>
+        </div>
+        <div class="flex-grow-1">
+          <div class="report-title">Cartera de crédito</div>
+          <div class="report-desc">Clientes con saldo pendiente.</div>
+        </div>
+        <button onclick="rptCartera()" class="btn btn-outline-secondary btn-sm rpt-btn">
+          <i class="bi bi-download me-1"></i>PDF
+        </button>
+      </div>
+
+      <!-- Estado de cuenta -->
+      <div class="report-card" style="flex-wrap:wrap;gap:.75rem;">
+        <div class="report-icon" style="background:rgba(56,139,253,.12);color:var(--info);">
+          <i class="bi bi-journal-text"></i>
+        </div>
+        <div class="flex-grow-1">
+          <div class="report-title">Estado de cuenta</div>
+          <div class="report-desc">Busca al cliente y descarga su crédito y abonos.</div>
+          <div style="position:relative;max-width:320px;margin-top:.45rem;">
+            <input id="estado-buscar" type="text" class="form-control form-control-sm"
+                   placeholder="Nombre del cliente" autocomplete="off"
+                   oninput="buscarClienteReporte(this.value)">
+            <div id="estado-dropdown"
+                 style="display:none;position:absolute;top:100%;left:0;right:0;z-index:20;
+                        background:var(--surface);border:1px solid var(--border);
+                        border-radius:var(--radius-sm);max-height:180px;overflow:auto;"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- Bajo stock -->
       <div class="report-card">
         <div class="report-icon" style="background:rgba(218,54,51,.12);color:var(--danger);">

@@ -32,6 +32,16 @@ function initDashboard() {
     if (d.bajoStock > 0) {
       document.getElementById("kpi-bajo-stock").style.color = "var(--danger)";
     }
+    const cartera = document.getElementById("kpi-cartera");
+    if (cartera) {
+      cartera.textContent = money(d.cartera || 0);
+      if ((d.cartera || 0) > 0) cartera.style.color = "var(--warning)";
+    }
+    const carteraSub = document.getElementById("kpi-cartera-sub");
+    if (carteraSub) {
+      const n = d.clientesConSaldo || 0;
+      carteraSub.textContent = n + " cliente" + (n === 1 ? "" : "s") + " con saldo";
+    }
   });
 
   /* ── Gráfica semanal ── */

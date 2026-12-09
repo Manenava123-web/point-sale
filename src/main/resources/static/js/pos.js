@@ -208,6 +208,10 @@ function render() {
     if (empty) empty.style.display = hasItems ? "none"  : "block";
     if (table) table.style.display = hasItems ? "table" : "none";
     if (btn)   btn.disabled        = !hasItems;
+    ["credito-btn", "abierta-btn", "apartado-btn"].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = !hasItems;
+    });
 
     $("#total").text(fmt(total));
     $("#stat-items").text(totalQty);
@@ -225,26 +229,25 @@ function showFeedback(text, type) {
     fb._t = setTimeout(() => { fb.style.display = "none"; }, 2500);
 }
 
-/* ── Cobrar ───────────────────────────────────────────────────── */
-function checkout() {
-    if (cart.length === 0) return;
-    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
-    document.getElementById("cobro-total").textContent = "$" + fmt(total);
-    document.getElementById("cobro-input").value = "";
-    document.getElementById("cobro-cambio-wrap").style.display = "none";
-    document.getElementById("cobro-ok").disabled = true;
-    document.getElementById("modal-cobro").style.display = "block";
-    setTimeout(() => document.getElementById("cobro-input").focus(), 80);
-}
+const HTML_CONTADO = '<i class="bi bi-cash-coin me-1"></i> Venta al contado';
 
-window.cerrarCobro = function() {
-    document.getElementById("modal-cobro").style.display = "none";
-};
+/* ── Venta al contado y las demás cuentas ─────────────────────── */
+function checkout() {
+    abrirCuenta("EFECTIVO");
+}
 
 window.setBillete = function(monto) {
     document.getElementById("cobro-input").value = monto;
     actualizarCambio();
 };
+
+function puedeConfirmarCuenta() {
+    if (!creditoCliente) return false;
+    if (cuentaModo !== "EFECTIVO") return true;
+    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
+    return recibido + 0.001 >= total;
+}
 
 window.actualizarCambio = function() {
     const total    = cart.reduce((s, p) => s + p.price * p.qty, 0);
@@ -253,7 +256,7 @@ window.actualizarCambio = function() {
     const wrap     = document.getElementById("cobro-cambio-wrap");
     const cambioEl = document.getElementById("cobro-cambio");
     const label    = document.getElementById("cobro-cambio-label");
-    const btn      = document.getElementById("cobro-ok");
+    const btn      = document.getElementById("credito-ok");
 
     wrap.style.display = "block";
     if (cambio >= 0) {
@@ -262,26 +265,157 @@ window.actualizarCambio = function() {
         cambioEl.style.color   = "var(--accent)";
         cambioEl.textContent   = "$" + fmt(cambio);
         label.textContent      = "Cambio";
-        btn.disabled           = false;
     } else {
         wrap.style.background  = "rgba(239,68,68,.1)";
         wrap.style.border      = "1px solid rgba(239,68,68,.25)";
         cambioEl.style.color   = "var(--danger)";
         cambioEl.textContent   = "Faltan $" + fmt(Math.abs(cambio));
         label.textContent      = "Monto insuficiente";
-        btn.disabled           = true;
     }
+    if (btn) btn.disabled = !puedeConfirmarCuenta();
 };
 
-window.confirmarCobro = function() {
-    const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
-    document.getElementById("modal-cobro").style.display = "none";
-    _doCheckout(recibido);
+let creditoCliente = null;
+let creditoBuscarTimer = null;
+let creditoResultados = [];
+let cuentaModo = "CREDITO";
+
+function abrirCuenta(modo) {
+    if (cart.length === 0) return;
+    cuentaModo = modo || "CREDITO";
+    creditoCliente = null;
+    creditoResultados = [];
+    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const titulos = {
+        EFECTIVO: ["Venta al contado", "bi-cash-coin", "Registrar venta", "var(--accent)"],
+        ABIERTA: ["Venta abierta", "bi-folder2-open", "Abrir venta", "var(--info)"],
+        APARTADO: ["Apartar mercancía", "bi-box-seam", "Registrar apartado", "var(--info)"],
+        CREDITO: ["Venta a crédito", "bi-journal-text", "Registrar crédito", "var(--warning)"]
+    };
+    const cfg = titulos[cuentaModo] || titulos.CREDITO;
+    document.getElementById("cuenta-titulo").textContent = cfg[0];
+    document.getElementById("cuenta-icono").className = "bi " + cfg[1];
+    document.getElementById("cuenta-icono").style.color = cfg[3];
+    document.getElementById("credito-total").style.color = cfg[3];
+    document.getElementById("credito-ok").innerHTML = '<i class="bi bi-check2-circle me-1"></i>' + cfg[2];
+    const anticipo = document.getElementById("cuenta-anticipo-wrap");
+    const efectivo = document.getElementById("cuenta-efectivo-wrap");
+    const label = document.getElementById("cuenta-anticipo-label");
+    if (cuentaModo === "EFECTIVO") {
+        anticipo.style.display = "none";
+        efectivo.style.display = "block";
+        document.getElementById("cobro-input").value = "";
+        document.getElementById("cobro-cambio-wrap").style.display = "none";
+    } else if (cuentaModo === "ABIERTA") {
+        anticipo.style.display = "none";
+        efectivo.style.display = "none";
+    } else {
+        anticipo.style.display = "block";
+        efectivo.style.display = "none";
+        label.textContent = cuentaModo === "APARTADO"
+            ? "Anticipo en efectivo (obligatorio)"
+            : "Anticipo en efectivo (opcional)";
+    }
+    document.getElementById("credito-total").textContent = "$" + fmt(total);
+    document.getElementById("credito-buscar").value = "";
+    document.getElementById("credito-anticipo").value = "";
+    document.getElementById("credito-dropdown").style.display = "none";
+    document.getElementById("credito-seleccion").style.display = "none";
+    document.getElementById("credito-ok").disabled = true;
+    document.getElementById("modal-credito").style.display = "block";
+    setTimeout(() => document.getElementById("credito-buscar").focus(), 80);
+}
+
+window.cerrarCredito = function() {
+    document.getElementById("modal-credito").style.display = "none";
 };
 
-function _doCheckout(montoPagado) {
+window.buscarClienteCredito = function(q) {
+    clearTimeout(creditoBuscarTimer);
+    q = (q || "").trim();
+    const dd = document.getElementById("credito-dropdown");
+    if (q.length < 2) { dd.style.display = "none"; return; }
+    creditoBuscarTimer = setTimeout(function() {
+        apiGet("/clients?activos=true&search=" + encodeURIComponent(q) + "&page=0&size=8", function(data) {
+            creditoResultados = data.content || [];
+            if (!creditoResultados.length) { dd.style.display = "none"; return; }
+            dd.innerHTML = creditoResultados.map((c, i) =>
+                '<button type="button" onclick="elegirClienteCredito(' + i + ')"'
+                + ' style="display:block;width:100%;text-align:left;background:transparent;border:none;'
+                + 'color:var(--text);padding:.45rem .7rem;font-size:.84rem;">'
+                + String(c.nombre).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]))
+                + ' <span style="color:var(--text-subtle);">saldo $' + fmt(c.saldo || 0) + '</span>'
+                + '</button>'
+            ).join("");
+            dd.style.display = "block";
+        });
+    }, 250);
+};
+
+window.elegirClienteCredito = function(i) {
+    creditoCliente = creditoResultados[i];
+    document.getElementById("credito-dropdown").style.display = "none";
+    document.getElementById("credito-buscar").value = creditoCliente.nombre;
+    const sel = document.getElementById("credito-seleccion");
+    const limite = creditoCliente.limiteCredito > 0
+        ? "$" + fmt(creditoCliente.limiteCredito)
+        : "sin límite";
+    const disponible = creditoCliente.limiteCredito > 0
+        ? "$" + fmt(Math.max(0, creditoCliente.limiteCredito - (creditoCliente.saldo || 0)))
+        : "sin límite";
+    const nombre = String(creditoCliente.nombre).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+    sel.innerHTML = "<strong>" + nombre + "</strong>"
+        + "<div>Saldo " + "$" + fmt(creditoCliente.saldo || 0)
+        + " · Límite " + limite
+        + " · Disponible " + disponible + "</div>";
+    sel.style.display = "block";
+    document.getElementById("credito-ok").disabled = !puedeConfirmarCuenta();
+};
+
+window.confirmarCredito = function() {
+    if (!creditoCliente) {
+        if (window.showToast) showToast("Selecciona el cliente", "error");
+        return;
+    }
+    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    if (cuentaModo === "EFECTIVO") {
+        const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
+        if (recibido + 0.001 < total) {
+            if (window.showToast) showToast("El monto no cubre el total", "error");
+            return;
+        }
+        document.getElementById("modal-credito").style.display = "none";
+        _doCheckout({
+            montoPagado: recibido,
+            tipoPago: "EFECTIVO",
+            clienteId: creditoCliente.id
+        });
+        return;
+    }
+    const anticipo = cuentaModo === "ABIERTA"
+        ? 0
+        : (parseFloat(document.getElementById("credito-anticipo").value) || 0);
+    if (cuentaModo === "APARTADO" && anticipo <= 0) {
+        if (window.showToast) showToast("El apartado necesita un anticipo", "error");
+        return;
+    }
+    if (cuentaModo !== "ABIERTA" && (anticipo < 0 || anticipo >= total)) {
+        if (window.showToast) showToast("El anticipo debe ser menor al total. Si se paga todo, cobra en efectivo.", "error");
+        return;
+    }
+    document.getElementById("modal-credito").style.display = "none";
+    _doCheckout({
+        montoPagado: anticipo,
+        tipoPago: cuentaModo,
+        clienteId: creditoCliente.id
+    });
+};
+
+function _doCheckout(extra) {
     const btn = document.getElementById("checkout-btn");
+    const extras = ["credito-btn", "abierta-btn", "apartado-btn"];
     btn.disabled = true;
+    extras.forEach(id => { const b = document.getElementById(id); if (b) b.disabled = true; });
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Procesando…';
 
     const ticketWin = window.open("", "_blank");
@@ -295,22 +429,103 @@ function _doCheckout(montoPagado) {
     });
 
     const usuario = localStorage.getItem("nombre") || localStorage.getItem("user") || "";
+    const payload = Object.assign({ items: expanded, usuario }, extra);
 
-    apiPost("/sales", { items: expanded, usuario, montoPagado },
+    apiPost("/sales", payload,
         function(r) {
-            ticketWin.location = "/sales/ticket/" + r.id;
+            if (ticketWin) ticketWin.location = "/sales/ticket/" + r.id;
             cart = [];
             render();
-            btn.innerHTML = '<i class="bi bi-cash-coin me-1"></i> Cobrar y generar ticket';
-            if (window.showToast) showToast("Venta completada exitosamente");
+            btn.innerHTML = HTML_CONTADO;
+            const avisos = {
+                EFECTIVO: "Venta al contado registrada",
+                CREDITO: "Venta a crédito registrada",
+                ABIERTA: "Venta abierta. Puedes seguir agregando productos",
+                APARTADO: "Apartado registrado. La mercancía queda reservada"
+            };
+            if (window.showToast) showToast(avisos[extra.tipoPago] || "Venta completada exitosamente");
+            cargarPendientes();
         },
         function(msg) {
-            ticketWin.close();
+            if (ticketWin) ticketWin.close();
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-cash-coin me-1"></i> Cobrar y generar ticket';
+            extras.forEach(id => { const b = document.getElementById(id); if (b) b.disabled = false; });
+            btn.innerHTML = HTML_CONTADO;
             if (window.showToast) showToast("Error al registrar la venta: " + msg, "error");
         }
     );
+}
+
+function cargarPendientes() {
+    const box = document.getElementById("pendientes-pos");
+    const lista = document.getElementById("pendientes-lista");
+    if (!box || !lista) return;
+    apiGet("/sales/pendientes", function (rows) {
+        if (!rows || !rows.length) { box.style.display = "none"; lista.innerHTML = ""; return; }
+        box.style.display = "block";
+        lista.innerHTML = rows.map(v => {
+            const folio = v.id.substring(0, 8).toUpperCase();
+            const tipo = v.estado === "ABIERTA" ? "Abierta" : "Apartado";
+            const accion = v.estado === "ABIERTA"
+                ? '<button class="btn btn-outline-primary btn-sm" style="font-size:.72rem;" onclick="sumarAVenta(\'' + v.id + '\')">Sumar carrito</button>'
+                  + '<button class="btn btn-outline-secondary btn-sm" style="font-size:.72rem;" onclick="liquidarAbierta(\'' + v.id + '\',' + v.total + ')">Liquidar</button>'
+                : '<button class="btn btn-outline-secondary btn-sm" style="font-size:.72rem;" onclick="abonarApartado(\'' + v.clienteId + '\',\'' + v.id + '\',' + (v.saldoPendiente || 0) + ')">Abonar</button>';
+            return '<div style="display:flex;justify-content:space-between;gap:.4rem;align-items:center;flex-wrap:wrap;">'
+                + '<div style="font-size:.8rem;"><strong>' + folio + '</strong> ' + tipo
+                + '<div style="color:var(--text-subtle);">' + (v.clienteNombre || "") + ' · saldo $' + fmt(v.saldoPendiente || 0) + '</div></div>'
+                + '<div style="display:flex;gap:.3rem;">' + accion + '</div></div>';
+        }).join("");
+    }, function () { box.style.display = "none"; });
+}
+
+function sumarAVenta(id) {
+    if (cart.length === 0) {
+        if (window.showToast) showToast("El carrito está vacío", "warning");
+        return;
+    }
+    const expanded = [];
+    cart.forEach(item => {
+        for (let i = 0; i < item.qty; i++) {
+            expanded.push({ id: item.id, name: item.name, price: item.price, code: item.code, stock: item.stock });
+        }
+    });
+    apiPost("/sales/" + id + "/items", { items: expanded }, function () {
+        cart = [];
+        render();
+        cargarPendientes();
+        if (window.showToast) showToast("Productos agregados a la venta abierta");
+    });
+}
+
+function liquidarAbierta(id, total) {
+    const modo = window.prompt("Escribe EFECTIVO o CREDITO para liquidar $" + fmt(total), "EFECTIVO");
+    if (!modo) return;
+    const tipo = modo.trim().toUpperCase();
+    if (tipo !== "EFECTIVO" && tipo !== "CREDITO") {
+        if (window.showToast) showToast("Escribe EFECTIVO o CREDITO", "error");
+        return;
+    }
+    let recibido = 0;
+    if (tipo === "EFECTIVO") {
+        const captura = window.prompt("Monto recibido", String(total));
+        if (captura == null) return;
+        recibido = parseFloat(captura);
+        if (!recibido && recibido !== 0) return;
+    }
+    apiPost("/sales/" + id + "/liquidar", { tipoPago: tipo, montoPagado: recibido }, function () {
+        cargarPendientes();
+        if (window.showToast) showToast(tipo === "CREDITO"
+            ? "Venta abierta pasada a crédito" : "Venta abierta liquidada en efectivo");
+    });
+}
+
+function abonarApartado(clienteId, ventaId, saldo) {
+    const monto = parseFloat(window.prompt("Abono al apartado. Saldo $" + fmt(saldo)));
+    if (!monto || monto <= 0) return;
+    apiPost("/clients/" + clienteId + "/abonos", { monto, ventaId, nota: "Abono de apartado" }, function () {
+        cargarPendientes();
+        if (window.showToast) showToast("Abono de apartado registrado");
+    });
 }
 
 /* Cerrar dropdown al hacer clic fuera — seguro si el elemento no existe aún */
@@ -326,6 +541,7 @@ function initPos() {
     searchTimer = null;
     hideDropdown();
     render();
+    cargarPendientes();
     const codeInput = document.getElementById("code");
     if (codeInput) {
         codeInput.value = "";

@@ -1,0 +1,170 @@
+<div style="max-width:1100px;margin:0 auto;">
+
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+      <div class="kpi-card">
+        <div class="kpi-body">
+          <div class="kpi-value" id="cli-cartera">—</div>
+          <div class="kpi-label">Cartera</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="kpi-card">
+        <div class="kpi-body">
+          <div class="kpi-value" id="cli-con-saldo">—</div>
+          <div class="kpi-label">Clientes con saldo</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-md-4" id="cliente-admin">
+      <div class="card">
+        <div class="card-header-custom">
+          <div class="header-icon" style="background:rgba(56,139,253,.15);color:var(--info);">
+            <i class="bi bi-person-plus"></i>
+          </div>
+          <h4 id="cliente-form-title">Nuevo cliente</h4>
+        </div>
+        <div class="p-3">
+          <input type="hidden" id="cliente-id">
+          <div class="mb-3">
+            <label class="form-label" for="cliente-nombre">Nombre</label>
+            <input id="cliente-nombre" type="text" class="form-control" placeholder="Nombre o razón social" autocomplete="off">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="cliente-tel">Teléfono</label>
+            <input id="cliente-tel" type="text" class="form-control" placeholder="10 dígitos" autocomplete="off">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="cliente-dir">Dirección</label>
+            <input id="cliente-dir" type="text" class="form-control" placeholder="Obra o domicilio" autocomplete="off">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="cliente-rfc">RFC</label>
+            <input id="cliente-rfc" type="text" class="form-control" placeholder="Opcional" autocomplete="off">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="cliente-limite">Límite de crédito</label>
+            <input id="cliente-limite" type="number" min="0" step="0.01" class="form-control" placeholder="0 = sin límite">
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="cliente-notas">Notas</label>
+            <input id="cliente-notas" type="text" class="form-control" placeholder="Referencia, obra, horario…" autocomplete="off">
+          </div>
+          <button onclick="guardarCliente()" class="btn btn-primary w-100" id="cliente-save">
+            <i class="bi bi-person-check me-1"></i>Guardar cliente
+          </button>
+          <button onclick="limpiarCliente()" class="btn btn-outline-secondary w-100 mt-2" id="cliente-cancel-edit" style="display:none;">
+            Cancelar edición
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-8" id="cliente-lista-col">
+      <div class="card">
+        <div class="card-header-custom">
+          <div class="header-icon" style="background:rgba(56,139,253,.15);color:var(--info);">
+            <i class="bi bi-person-vcard"></i>
+          </div>
+          <h4>Clientes</h4>
+          <span id="clientes-count" class="ms-auto text-subtle" style="font-size:.8rem;"></span>
+        </div>
+        <div class="p-3" style="display:flex;gap:.5rem;flex-wrap:wrap;">
+          <input id="cliente-buscar" type="text" class="form-control" style="max-width:260px;"
+                 placeholder="Buscar nombre, teléfono o RFC"
+                 oninput="buscarClientes()">
+          <label style="font-size:.82rem;color:var(--text-muted);display:flex;align-items:center;gap:.35rem;">
+            <input id="cliente-solo-saldo" type="checkbox" onchange="loadClientes(0)"> Con saldo
+          </label>
+        </div>
+        <div id="clientes-loading" class="text-center py-4" style="display:none;">
+          <span class="spinner-border spinner-border-sm me-2" style="color:var(--text-subtle);"></span>
+          <span style="font-size:.85rem;color:var(--text-subtle);">Cargando…</span>
+        </div>
+        <div id="clientes-table-wrap" style="overflow-x:auto;display:none;">
+          <table class="table mb-0">
+            <thead>
+              <tr>
+                <th>Cliente</th>
+                <th class="text-end">Saldo</th>
+                <th class="text-end">Límite</th>
+                <th class="text-center">Estado</th>
+                <th class="text-center">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="clientes-list"></tbody>
+          </table>
+        </div>
+        <div id="clientes-empty" class="empty-cart" style="display:none;">
+          <div class="empty-icon"><i class="bi bi-person-vcard"></i></div>
+          <div style="font-size:.85rem;">Sin clientes</div>
+        </div>
+        <div id="clientes-pag" style="display:none;padding:.6rem .9rem;justify-content:space-between;align-items:center;">
+          <span id="clientes-pag-info" style="font-size:.78rem;color:var(--text-subtle);"></span>
+          <div style="display:flex;gap:.35rem;">
+            <button class="btn btn-outline-secondary btn-sm" onclick="clientesPaginar(-1)" id="clientes-prev">&#8592;</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="clientesPaginar(1)" id="clientes-next">&#8594;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="modal-cliente"
+     style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.65);"
+     onclick="if(event.target===this)cerrarEstadoCliente()">
+  <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+              width:100%;max-width:640px;max-height:86vh;overflow:auto;background:var(--surface);
+              border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.25rem;">
+    <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.75rem;">
+      <i class="bi bi-journal-text" style="color:var(--info);"></i>
+      <strong id="estado-nombre">Cliente</strong>
+      <button onclick="cerrarEstadoCliente()" class="btn btn-outline-secondary btn-sm ms-auto">Cerrar</button>
+    </div>
+    <div id="estado-resumen" style="font-size:.85rem;color:var(--text-muted);margin-bottom:1rem;"></div>
+    <div class="mb-3" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;">
+      <div>
+        <label class="form-label" for="abono-monto">Abono</label>
+        <input id="abono-monto" type="number" min="0" step="0.01" class="form-control" placeholder="0.00" style="max-width:160px;">
+      </div>
+      <div style="flex:1;min-width:160px;">
+        <label class="form-label" for="abono-nota">Nota</label>
+        <input id="abono-nota" type="text" class="form-control" placeholder="Opcional">
+      </div>
+      <button onclick="registrarAbono()" class="btn btn-primary btn-sm">Registrar abono</button>
+    </div>
+    <div class="abonos-panel">
+      <div class="abonos-head">
+        <strong><i class="bi bi-cash-coin"></i> Abonos registrados</strong>
+        <span id="estado-abonos-total" class="abonos-total"></span>
+      </div>
+      <div id="estado-abonos"></div>
+    </div>
+    <div class="cuenta-panel cuenta-abiertas">
+      <div class="abonos-head">
+        <strong><i class="bi bi-cart"></i> Ventas abiertas</strong>
+        <span id="estado-abiertas-total" class="cuenta-chip"></span>
+      </div>
+      <div id="estado-abiertas"></div>
+    </div>
+    <div class="cuenta-panel cuenta-apartados">
+      <div class="abonos-head">
+        <strong><i class="bi bi-bookmark"></i> Apartados</strong>
+        <span id="estado-apartados-total" class="cuenta-chip"></span>
+      </div>
+      <div id="estado-apartados"></div>
+    </div>
+    <div class="creditos-panel">
+      <div class="abonos-head">
+        <strong><i class="bi bi-credit-card"></i> Créditos</strong>
+        <span id="estado-creditos-total" class="creditos-total"></span>
+      </div>
+      <div id="estado-creditos"></div>
+    </div>
+  </div>
+</div>

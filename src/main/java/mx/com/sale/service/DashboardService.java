@@ -2,6 +2,7 @@ package mx.com.sale.service;
 
 import lombok.RequiredArgsConstructor;
 import mx.com.sale.model.Venta;
+import mx.com.sale.repository.ClienteRepository;
 import mx.com.sale.repository.ProductoRepository;
 import mx.com.sale.repository.VentaRepository;
 import org.springframework.stereotype.Service;
@@ -21,13 +22,14 @@ public class DashboardService {
 
     final VentaRepository    ventaRepo;
     final ProductoRepository productoRepo;
+    final ClienteRepository  clienteRepo;
 
     public Map<String, Object> resumen(Collection<String> filtro) {
         LocalDate hoy   = LocalDate.now();
         LocalDate lunes = hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 
-        List<Venta> ventasHoy    = fetch(hoy.atStartOfDay(),   finDia(hoy),   filtro);
-        List<Venta> ventasSemana = fetch(lunes.atStartOfDay(), finDia(hoy),   filtro);
+        List<Venta> ventasHoy    = cerradas(fetch(hoy.atStartOfDay(),   finDia(hoy),   filtro));
+        List<Venta> ventasSemana = cerradas(fetch(lunes.atStartOfDay(), finDia(hoy),   filtro));
 
         double totalHoy    = ventasHoy.stream().mapToDouble(Venta::getTotal).sum();
         double totalSemana = ventasSemana.stream().mapToDouble(Venta::getTotal).sum();
@@ -39,6 +41,8 @@ public class DashboardService {
         r.put("totalSemana",          totalSemana);
         r.put("transaccionesSemana",  ventasSemana.size());
         r.put("bajoStock",            productoRepo.findByStockLessThanEqualOrderByStockAsc(10).size());
+        r.put("cartera",              clienteRepo.sumSaldo());
+        r.put("clientesConSaldo",     clienteRepo.countBySaldoGreaterThan(0));
         return r;
     }
 
@@ -46,7 +50,7 @@ public class DashboardService {
         LocalDate hoy    = LocalDate.now();
         LocalDate inicio = hoy.minusDays(6);
 
-        List<Venta> ventas = fetch(inicio.atStartOfDay(), finDia(hoy), filtro);
+        List<Venta> ventas = cerradas(fetch(inicio.atStartOfDay(), finDia(hoy), filtro));
 
         Map<LocalDate, List<Venta>> porDia = ventas.stream()
                 .filter(v -> v.getFecha() != null)
@@ -70,7 +74,7 @@ public class DashboardService {
         LocalDate hoy    = LocalDate.now();
         LocalDate inicio = hoy.minusDays(29);
 
-        List<Venta> ventas = fetch(inicio.atStartOfDay(), finDia(hoy), filtro);
+        List<Venta> ventas = cerradas(fetch(inicio.atStartOfDay(), finDia(hoy), filtro));
 
         Map<String, long[]>  conteo  = new LinkedHashMap<>();
         Map<String, String>  nombres = new HashMap<>();
@@ -105,6 +109,14 @@ public class DashboardService {
                     return m;
                 })
                 .collect(Collectors.toList());
+    }
+
+    /** La venta abierta y el apartado no entran al total hasta que se liquidan. */
+    private List<Venta> cerradas(List<Venta> ventas) {
+        return ventas.stream().filter(v -> {
+            String estado = v.getEstado();
+            return estado == null || "CERRADA".equals(estado);
+        }).toList();
     }
 
     private List<Venta> fetch(LocalDateTime desde, LocalDateTime hasta, Collection<String> filtro) {

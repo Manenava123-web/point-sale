@@ -51,6 +51,9 @@
     <button id="nav-ventas"   onclick="loadView('ventas')"   class="sidebar-item">
       <i class="bi bi-receipt-cutoff"></i><span>Ventas</span>
     </button>
+    <button id="nav-clientes" onclick="loadView('clientes')" class="sidebar-item">
+      <i class="bi bi-person-vcard"></i><span>Clientes</span>
+    </button>
     <button id="nav-users"    onclick="loadView('users')"    class="sidebar-item">
       <i class="bi bi-people"></i><span>Usuarios</span>
     </button>
@@ -109,10 +112,11 @@
 <script th:src="@{/js/reports.js}"></script>
 <script th:src="@{/js/products.js}"></script>
 <script th:src="@{/js/ventas.js}"></script>
+<script th:src="@{/js/clientes.js}"></script>
 <script th:src="@{/js/users.js}"></script>
 <script th:src="@{/js/pos.js}"></script>
 <script>
-const NAV_VIEWS = ['dashboard','pos','products','ventas','users','reports'];
+const NAV_VIEWS = ['dashboard','pos','products','ventas','clientes','users','reports'];
 const viewLoaded = {};
 
 function toggleSidebar() {
@@ -147,6 +151,7 @@ function loadView(v) {
       if (v === 'dashboard') typeof initDashboard === 'function' && initDashboard();
       if (v === 'products')  typeof loadProducts  === 'function' && loadProducts(0);
       if (v === 'ventas')    typeof loadVentas    === 'function' && loadVentas(0);
+      if (v === 'clientes')  typeof initClientes  === 'function' && initClientes();
       if (v === 'users')     typeof loadUsers     === 'function' && loadUsers();
       if (v === 'pos')       typeof initPos       === 'function' && initPos();
       if (v === 'reports')   typeof initReports   === 'function' && initReports();
@@ -156,6 +161,10 @@ function loadView(v) {
       const codeInput = document.getElementById('code');
       if (codeInput) { codeInput.value = ''; codeInput.focus(); }
       if (typeof hideDropdown === 'function') hideDropdown();
+    }
+    if (v === 'clientes' && typeof loadClientes === 'function') {
+      cargarResumenClientes();
+      loadClientes(clientesPage);
     }
   }
 }
@@ -337,59 +346,70 @@ loadView("dashboard");
   </div>
 </div>
 
-<!-- Modal de cobro en efectivo -->
-<div id="modal-cobro"
+<!-- Modal de venta: el cliente se elige en todas -->
+<div id="modal-credito"
      style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.65);">
   <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-              width:100%;max-width:420px;background:var(--surface);
+              width:100%;max-width:440px;max-height:90vh;overflow:auto;background:var(--surface);
               border:1px solid var(--border);border-radius:var(--radius);
               box-shadow:var(--shadow);padding:1.75rem;">
-
-    <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1.25rem;">
-      <i class="bi bi-cash-coin" style="font-size:1.3rem;color:var(--accent);"></i>
-      <span style="font-weight:700;font-size:1rem;">Cobro en efectivo</span>
+    <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;">
+      <i id="cuenta-icono" class="bi bi-journal-text" style="font-size:1.3rem;color:var(--warning);"></i>
+      <span id="cuenta-titulo" style="font-weight:700;font-size:1rem;">Venta a crédito</span>
     </div>
-
     <div style="background:var(--surface-2);border-radius:var(--radius-sm);
-                padding:.9rem 1rem;margin-bottom:1.25rem;text-align:center;">
-      <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:.2rem;">Total a cobrar</div>
-      <div id="cobro-total" style="font-size:2rem;font-weight:700;color:var(--accent);letter-spacing:-.02em;">$0.00</div>
+                padding:.75rem 1rem;margin-bottom:1rem;text-align:center;">
+      <div style="font-size:.75rem;color:var(--text-muted);">Total</div>
+      <div id="credito-total" style="font-size:1.6rem;font-weight:700;color:var(--warning);">$0.00</div>
     </div>
-
-    <div style="margin-bottom:1rem;">
+    <div style="margin-bottom:.75rem;position:relative;">
+      <label style="font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:block;">Cliente</label>
+      <input id="credito-buscar" type="text" class="form-control" placeholder="Nombre, teléfono o RFC"
+             autocomplete="off" oninput="buscarClienteCredito(this.value)">
+      <div id="credito-dropdown"
+           style="display:none;position:absolute;top:100%;left:0;right:0;z-index:30;
+                  background:var(--surface);border:1px solid var(--border);
+                  border-radius:var(--radius-sm);max-height:180px;overflow:auto;"></div>
+    </div>
+    <div id="credito-seleccion"
+         style="display:none;font-size:.82rem;color:var(--text-muted);
+                background:var(--surface-2);border-radius:var(--radius-sm);
+                padding:.6rem .75rem;margin-bottom:.75rem;"></div>
+    <div id="cuenta-anticipo-wrap" style="margin-bottom:1rem;">
+      <label id="cuenta-anticipo-label" style="font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:block;">
+        Anticipo en efectivo (opcional)
+      </label>
+      <input id="credito-anticipo" type="number" min="0" step="0.01" class="form-control" placeholder="0.00">
+    </div>
+    <div id="cuenta-efectivo-wrap" style="display:none;margin-bottom:1rem;">
       <label style="font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:block;">
         Monto recibido
       </label>
-      <div class="input-group">
+      <div class="input-group" style="margin-bottom:.75rem;">
         <span class="input-group-text" style="font-weight:600;">$</span>
         <input id="cobro-input" type="number" min="0" step="0.01"
                class="form-control" style="font-size:1.1rem;font-weight:600;"
                placeholder="0.00" oninput="actualizarCambio()">
       </div>
+      <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.75rem;">
+        <span style="font-size:.72rem;color:var(--text-subtle);width:100%;">Billetes rápidos</span>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(20)" style="font-size:.78rem;">$20</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(50)" style="font-size:.78rem;">$50</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(100)" style="font-size:.78rem;">$100</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(200)" style="font-size:.78rem;">$200</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(500)" style="font-size:.78rem;">$500</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setBillete(1000)" style="font-size:.78rem;">$1,000</button>
+      </div>
+      <div id="cobro-cambio-wrap"
+           style="border-radius:var(--radius-sm);padding:.65rem 1rem;text-align:center;display:none;">
+        <div style="font-size:.78rem;margin-bottom:.15rem;" id="cobro-cambio-label">Cambio</div>
+        <div id="cobro-cambio" style="font-size:1.5rem;font-weight:700;"></div>
+      </div>
     </div>
-
-    <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:1.25rem;">
-      <span style="font-size:.72rem;color:var(--text-subtle);width:100%;margin-bottom:.1rem;">Billetes rápidos</span>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(20)"  style="font-size:.78rem;">$20</button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(50)"  style="font-size:.78rem;">$50</button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(100)" style="font-size:.78rem;">$100</button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(200)" style="font-size:.78rem;">$200</button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(500)" style="font-size:.78rem;">$500</button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="setBillete(1000)" style="font-size:.78rem;">$1,000</button>
-    </div>
-
-    <div id="cobro-cambio-wrap"
-         style="border-radius:var(--radius-sm);padding:.65rem 1rem;
-                margin-bottom:1.25rem;text-align:center;display:none;">
-      <div style="font-size:.78rem;margin-bottom:.15rem;" id="cobro-cambio-label">Cambio</div>
-      <div id="cobro-cambio" style="font-size:1.5rem;font-weight:700;"></div>
-    </div>
-
     <div style="display:flex;gap:.5rem;justify-content:flex-end;">
-      <button onclick="cerrarCobro()" class="btn btn-outline-secondary btn-sm">Cancelar</button>
-      <button id="cobro-ok" class="btn btn-primary btn-sm" disabled
-              onclick="confirmarCobro()">
-        <i class="bi bi-check2-circle me-1"></i>Confirmar venta
+      <button onclick="cerrarCredito()" class="btn btn-outline-secondary btn-sm">Cancelar</button>
+      <button id="credito-ok" class="btn btn-primary btn-sm" disabled onclick="confirmarCredito()">
+        <i class="bi bi-check2-circle me-1"></i>Registrar crédito
       </button>
     </div>
   </div>

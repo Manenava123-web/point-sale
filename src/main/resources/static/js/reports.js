@@ -2,6 +2,37 @@ function rptDaily()    { window.open("/reports/daily");     }
 function rptWeekly()   { window.open("/reports/weekly");    }
 function rptMonthly()  { window.open("/reports/monthly");   }
 function rptLowStock() { window.open("/reports/low-stock"); }
+function rptCartera()  { window.open("/reports/credits");   }
+
+let reporteClienteTimer = null;
+function buscarClienteReporte(q) {
+    clearTimeout(reporteClienteTimer);
+    const dd = document.getElementById("estado-dropdown");
+    q = (q || "").trim();
+    if (!dd || q.length < 2) { if (dd) dd.style.display = "none"; return; }
+    reporteClienteTimer = setTimeout(function () {
+        apiGet("/clients?search=" + encodeURIComponent(q) + "&page=0&size=8", function (data) {
+            const list = data.content || [];
+            if (!list.length) { dd.style.display = "none"; return; }
+            dd.innerHTML = list.map(c =>
+                '<button type="button" class="btn btn-link w-100 text-start" style="font-size:.82rem;color:var(--text);text-decoration:none;"'
+                + ' onclick="abrirEstadoPdf(\'' + c.id + '\')">'
+                + String(c.nombre).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]))
+                + (c.saldo > 0 ? " · saldo $" + Number(c.saldo).toFixed(2) : "")
+                + '</button>'
+            ).join("");
+            dd.style.display = "block";
+        });
+    }, 250);
+}
+
+function abrirEstadoPdf(id) {
+    const dd = document.getElementById("estado-dropdown");
+    if (dd) dd.style.display = "none";
+    const input = document.getElementById("estado-buscar");
+    if (input) input.value = "";
+    window.open("/reports/credits/" + encodeURIComponent(id));
+}
 
 function rptTicket() {
     const id = document.getElementById("ticket-id").value.trim();
