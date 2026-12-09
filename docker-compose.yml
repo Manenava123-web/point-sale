@@ -1,3 +1,7 @@
+# Instalación con Docker: MySQL.
+# La aplicación (perfil dev/preprod/prod) se conecta a este servicio.
+# La instalación local de Windows (.exe + H2) se genera con scripts/build-local-exe.ps1
+
 services:
 
   mysql:

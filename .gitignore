@@ -3,3 +3,9 @@ target/
 
 #Se omiten archivos de vscode
 .vscode/
+
+# Base H2 y archivos generados al ejecutar la instalación local
+data/
+*.mv.db
+*.trace.db
+*.lock.db
