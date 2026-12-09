@@ -9,4 +9,7 @@ FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 COPY --from=build /app/target/point-sale-1.0.0.jar app.jar
 EXPOSE 8080
+# Docker usa MySQL (dev por defecto, o SPRING_PROFILE=preprod|prod).
+# El perfil local con H2 solo se activa al ejecutar el .exe de Windows.
+ENV SPRING_PROFILE=dev
 ENTRYPOINT ["java", "-jar", "app.jar"]
