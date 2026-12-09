@@ -241,29 +241,54 @@ window.setBillete = function(monto) {
     actualizarCambio();
 };
 
+function totalCarrito() {
+    return cart.reduce((s, p) => s + p.price * p.qty, 0);
+}
+
+function anticipoCapturado() {
+    return parseFloat(document.getElementById("credito-anticipo").value) || 0;
+}
+
+/** Lo que se cobra en efectivo en este momento. */
+function montoACubrir() {
+    if (cuentaModo === "EFECTIVO") return totalCarrito();
+    if (cuentaModo === "ABIERTA") return 0;
+    return anticipoCapturado();
+}
+
 function puedeConfirmarCuenta() {
     if (!creditoCliente) return false;
-    if (cuentaModo !== "EFECTIVO") return true;
-    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const total = totalCarrito();
+    if (cuentaModo === "ABIERTA") return true;
     const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
-    return recibido + 0.001 >= total;
+    if (cuentaModo === "EFECTIVO") return recibido + 0.001 >= total;
+    const anticipo = anticipoCapturado();
+    if (anticipo < 0 || anticipo + 0.001 >= total) return false;
+    if (cuentaModo === "APARTADO" && anticipo <= 0.009) return false;
+    if (anticipo <= 0.009) return true;
+    return recibido + 0.001 >= anticipo;
 }
 
 window.actualizarCambio = function() {
-    const total    = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const debido   = montoACubrir();
     const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
-    const cambio   = recibido - total;
+    const cambio   = recibido - debido;
     const wrap     = document.getElementById("cobro-cambio-wrap");
     const cambioEl = document.getElementById("cobro-cambio");
     const label    = document.getElementById("cobro-cambio-label");
     const btn      = document.getElementById("credito-ok");
 
+    if (cuentaModo !== "EFECTIVO" && debido <= 0.009) {
+        wrap.style.display = "none";
+        if (btn) btn.disabled = !puedeConfirmarCuenta();
+        return;
+    }
     wrap.style.display = "block";
-    if (cambio >= 0) {
+    if (cambio >= -0.001) {
         wrap.style.background  = "rgba(34,197,94,.12)";
         wrap.style.border      = "1px solid rgba(34,197,94,.25)";
         cambioEl.style.color   = "var(--accent)";
-        cambioEl.textContent   = "$" + fmt(cambio);
+        cambioEl.textContent   = "$" + fmt(Math.max(0, cambio));
         label.textContent      = "Cambio";
     } else {
         wrap.style.background  = "rgba(239,68,68,.1)";
@@ -285,7 +310,7 @@ function abrirCuenta(modo) {
     cuentaModo = modo || "CREDITO";
     creditoCliente = null;
     creditoResultados = [];
-    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const total = totalCarrito();
     const titulos = {
         EFECTIVO: ["Venta al contado", "bi-cash-coin", "Registrar venta", "var(--accent)"],
         ABIERTA: ["Venta abierta", "bi-folder2-open", "Abrir venta", "var(--info)"],
@@ -301,20 +326,20 @@ function abrirCuenta(modo) {
     const anticipo = document.getElementById("cuenta-anticipo-wrap");
     const efectivo = document.getElementById("cuenta-efectivo-wrap");
     const label = document.getElementById("cuenta-anticipo-label");
+    document.getElementById("cobro-input").value = "";
+    document.getElementById("cobro-cambio-wrap").style.display = "none";
     if (cuentaModo === "EFECTIVO") {
         anticipo.style.display = "none";
         efectivo.style.display = "block";
-        document.getElementById("cobro-input").value = "";
-        document.getElementById("cobro-cambio-wrap").style.display = "none";
     } else if (cuentaModo === "ABIERTA") {
         anticipo.style.display = "none";
         efectivo.style.display = "none";
     } else {
         anticipo.style.display = "block";
-        efectivo.style.display = "none";
+        efectivo.style.display = "block";
         label.textContent = cuentaModo === "APARTADO"
-            ? "Anticipo en efectivo (obligatorio)"
-            : "Anticipo en efectivo (opcional)";
+            ? "Anticipo que se abona (obligatorio)"
+            : "Anticipo que se abona (opcional)";
     }
     document.getElementById("credito-total").textContent = "$" + fmt(total);
     document.getElementById("credito-buscar").value = "";
@@ -377,9 +402,9 @@ window.confirmarCredito = function() {
         if (window.showToast) showToast("Selecciona el cliente", "error");
         return;
     }
-    const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
+    const total = totalCarrito();
+    const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
     if (cuentaModo === "EFECTIVO") {
-        const recibido = parseFloat(document.getElementById("cobro-input").value) || 0;
         if (recibido + 0.001 < total) {
             if (window.showToast) showToast("El monto no cubre el total", "error");
             return;
@@ -392,15 +417,17 @@ window.confirmarCredito = function() {
         });
         return;
     }
-    const anticipo = cuentaModo === "ABIERTA"
-        ? 0
-        : (parseFloat(document.getElementById("credito-anticipo").value) || 0);
+    const anticipo = cuentaModo === "ABIERTA" ? 0 : anticipoCapturado();
     if (cuentaModo === "APARTADO" && anticipo <= 0) {
         if (window.showToast) showToast("El apartado necesita un anticipo", "error");
         return;
     }
     if (cuentaModo !== "ABIERTA" && (anticipo < 0 || anticipo >= total)) {
-        if (window.showToast) showToast("El anticipo debe ser menor al total. Si se paga todo, cobra en efectivo.", "error");
+        if (window.showToast) showToast("El anticipo debe ser menor al total. Si se paga todo, usa venta al contado.", "error");
+        return;
+    }
+    if (anticipo > 0.009 && recibido + 0.001 < anticipo) {
+        if (window.showToast) showToast("El monto recibido no cubre el anticipo", "error");
         return;
     }
     document.getElementById("modal-credito").style.display = "none";

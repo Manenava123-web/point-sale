@@ -379,7 +379,8 @@ loadView("dashboard");
       <label id="cuenta-anticipo-label" style="font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:block;">
         Anticipo en efectivo (opcional)
       </label>
-      <input id="credito-anticipo" type="number" min="0" step="0.01" class="form-control" placeholder="0.00">
+      <input id="credito-anticipo" type="number" min="0" step="0.01" class="form-control" placeholder="0.00"
+             oninput="actualizarCambio()">
     </div>
     <div id="cuenta-efectivo-wrap" style="display:none;margin-bottom:1rem;">
       <label style="font-size:.82rem;color:var(--text-muted);margin-bottom:.4rem;display:block;">
